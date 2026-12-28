@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Foyer
+Comment=Choose a browser and profile for links
+Exec=foyer %U
+Icon=dev.oomfware.Foyer
+Terminal=false
+StartupNotify=true
+Categories=GNOME;GTK;Network;WebBrowser;
+Keywords=browser;profile;picker;chooser;link;URL;
+MimeType=x-scheme-handler/http;x-scheme-handler/https;

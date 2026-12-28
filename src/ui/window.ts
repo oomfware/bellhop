@@ -1,0 +1,255 @@
+import Adw from 'gi://Adw';
+import Gdk from 'gi://Gdk';
+import GObject from 'gi://GObject';
+import Gtk from 'gi://Gtk';
+import Pango from 'gi://Pango';
+
+import { mapDefined } from '@mary-ext/array-fns';
+
+import { APP_NAME } from '../app-info.ts';
+import type { Browser } from '../browsers/browser.ts';
+import { launch, type LaunchTarget } from '../browsers/launch.ts';
+import { getErrorMessage } from '../lib/errors.ts';
+import { isWebLink } from '../lib/link.ts';
+import { becomeDefaultBrowser, canBecomeDefaultBrowser } from '../system/default-browser.ts';
+
+import { createAvatarRules, createProfileAvatar } from './avatar.ts';
+
+const ICON_SIZE = 24;
+const MAX_LIST_HEIGHT = 640;
+const SHORTCUT_COUNT = 9;
+
+const createLabel = (label: string): Gtk.Label =>
+	new Gtk.Label({ label, xalign: 0, hexpand: true, ellipsize: Pango.EllipsizeMode.END });
+
+const createBrowserIcon = (browser: Browser): Gtk.Image => {
+	const image = new Gtk.Image({ pixelSize: ICON_SIZE, accessibleRole: Gtk.AccessibleRole.PRESENTATION });
+	if (browser.icon === null) {
+		image.iconName = 'web-browser-symbolic';
+	} else {
+		image.gicon = browser.icon;
+	}
+	return image;
+};
+
+// a lone profile is not worth telling apart
+const hasHeading = (browser: Browser): boolean => browser.profiles.length > 1;
+
+const createHeading = (browser: Browser): Gtk.Widget => {
+	const box = new Gtk.Box({ spacing: 12, marginTop: 9, marginBottom: 3, marginStart: 14, marginEnd: 14 });
+	box.append(createBrowserIcon(browser));
+	const label = createLabel(browser.name);
+	label.add_css_class('heading');
+	box.append(label);
+	return box;
+};
+
+const createRow = ({ browser, profile }: LaunchTarget, index: number): Gtk.ListBoxRow => {
+	const box = new Gtk.Box({ spacing: 12 });
+	const shownProfile = hasHeading(browser) ? profile : null;
+	if (shownProfile === null) {
+		box.append(createBrowserIcon(browser));
+	} else {
+		box.append(createProfileAvatar(shownProfile, ICON_SIZE));
+		box.marginStart = ICON_SIZE + box.spacing;
+	}
+	box.append(createLabel(shownProfile?.name ?? browser.name));
+	if (index < SHORTCUT_COUNT) {
+		box.append(new Gtk.Label({ label: String(index + 1), cssClasses: ['dimmed', 'numeric', 'caption'] }));
+	}
+	const row = new Gtk.ListBoxRow({ child: box });
+	row.update_property(
+		[Gtk.AccessibleProperty.LABEL],
+		[shownProfile === null ? browser.name : `${browser.name}, ${shownProfile.name}`],
+	);
+	return row;
+};
+
+/** What the picker offers. */
+export interface PickerOptions {
+	/** application that owns the window */
+	application: Adw.Application;
+	/** browsers to choose from */
+	browsers: readonly Browser[];
+	/** link to open, or null to only open a browser */
+	url: string | null;
+}
+
+/** Window for choosing where to open a link. */
+export class PickerWindow extends Adw.ApplicationWindow {
+	readonly #targets: LaunchTarget[];
+	readonly #entry: Gtk.Entry;
+	readonly #list = new Gtk.ListBox({
+		cssClasses: ['navigation-sidebar'],
+		selectionMode: Gtk.SelectionMode.BROWSE,
+	});
+	readonly #toastOverlay = new Adw.ToastOverlay();
+
+	constructor({ application, browsers, url }: PickerOptions) {
+		super({ application, title: APP_NAME, defaultWidth: 420, widthRequest: 300, resizable: false });
+
+		this.#targets = browsers.flatMap((browser): LaunchTarget[] =>
+			browser.profiles.length === 0
+				? [{ browser, profile: null }]
+				: browser.profiles.map((profile) => ({ browser, profile })),
+		);
+		this.#entry = new Gtk.Entry({
+			text: url ?? '',
+			placeholderText: 'Link',
+			inputPurpose: Gtk.InputPurpose.URL,
+			marginStart: 12,
+			marginEnd: 12,
+			marginBottom: 6,
+		});
+		this.#entry.connect('changed', () => this.#entry.remove_css_class('error'));
+		this.#entry.connect('activate', () => this.#openSelected());
+
+		this.#loadStyle();
+		this.#fillList();
+		this.#addKeyBindings();
+		this.content = this.#createContent();
+
+		const firstRow = this.#list.get_row_at_index(0);
+		if (firstRow !== null) {
+			this.#list.select_row(firstRow);
+			firstRow.grab_focus();
+		}
+	}
+
+	// #region layout
+	#createContent(): Gtk.Widget {
+		const toolbar = new Adw.ToolbarView({ content: this.#createListArea() });
+		toolbar.add_top_bar(new Adw.HeaderBar());
+		toolbar.add_top_bar(this.#entry);
+		if (canBecomeDefaultBrowser()) {
+			toolbar.add_top_bar(this.#createDefaultBanner());
+		}
+		this.#toastOverlay.child = toolbar;
+		return this.#toastOverlay;
+	}
+
+	#createListArea(): Gtk.Widget {
+		if (this.#targets.length === 0) {
+			return new Adw.StatusPage({
+				iconName: 'web-browser-symbolic',
+				title: 'No Browsers Found',
+				description: 'Install a web browser to open links with it',
+			});
+		}
+		return new Gtk.ScrolledWindow({
+			child: this.#list,
+			hscrollbarPolicy: Gtk.PolicyType.NEVER,
+			propagateNaturalHeight: true,
+			maxContentHeight: MAX_LIST_HEIGHT,
+		});
+	}
+
+	#createDefaultBanner(): Adw.Banner {
+		const banner = new Adw.Banner({
+			title: 'Links don’t open here yet',
+			buttonLabel: 'Set as Default',
+			revealed: true,
+		});
+		banner.connect('button-clicked', () => {
+			try {
+				becomeDefaultBrowser();
+				banner.revealed = false;
+			} catch (error) {
+				this.#showToast(getErrorMessage(error));
+			}
+		});
+		return banner;
+	}
+
+	#fillList(): void {
+		for (const [index, target] of this.#targets.entries()) {
+			this.#list.append(createRow(target, index));
+		}
+		this.#list.set_header_func((row, before) => {
+			const target = this.#targets[row.get_index()];
+			const previous = before === null ? undefined : this.#targets[before.get_index()];
+			const isFirst = target !== undefined && target.browser !== previous?.browser;
+			row.set_header(isFirst && hasHeading(target.browser) ? createHeading(target.browser) : null);
+		});
+		// the list would call this again while it is being destroyed, when it can no longer run
+		this.connect('close-request', () => {
+			this.#list.set_header_func(null);
+			return Gdk.EVENT_PROPAGATE;
+		});
+		this.#list.connect('row-activated', (_list, row) => this.#open(row.get_index()));
+	}
+
+	#loadStyle(): void {
+		const provider = new Gtk.CssProvider();
+		const profiles = mapDefined(this.#targets, ({ profile }) => profile ?? undefined);
+		provider.load_from_string(createAvatarRules(profiles));
+		const display = this.get_display();
+		Gtk.StyleContext.add_provider_for_display(display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+		// `destroy` is too late, handlers no longer run by then
+		this.connect('close-request', () => {
+			Gtk.StyleContext.remove_provider_for_display(display, provider);
+			return Gdk.EVENT_PROPAGATE;
+		});
+	}
+
+	#showToast(title: string): void {
+		this.#toastOverlay.add_toast(new Adw.Toast({ title, useMarkup: false }));
+	}
+	// #endregion
+
+	// #region actions
+	#addKeyBindings(): void {
+		const controller = new Gtk.EventControllerKey({ propagationPhase: Gtk.PropagationPhase.CAPTURE });
+		controller.connect('key-pressed', (_controller, key, _code, state) => {
+			const isControlHeld = (state & Gdk.ModifierType.CONTROL_MASK) !== 0;
+			const isTyping = this.#entry.has_focus || this.#entry.get_delegate()?.has_focus === true;
+			if (key === Gdk.KEY_Escape) {
+				this.close();
+				return Gdk.EVENT_STOP;
+			}
+			if (isControlHeld && key === Gdk.KEY_c && !isTyping && this.#entry.text !== '') {
+				this.get_clipboard().set(this.#entry.text);
+				this.#showToast('Link copied');
+				return Gdk.EVENT_STOP;
+			}
+			const digit = Number(String.fromCodePoint(Gdk.keyval_to_unicode(key)));
+			if (digit >= 1 && digit <= this.#targets.length && (isControlHeld || !isTyping)) {
+				this.#open(digit - 1);
+				return Gdk.EVENT_STOP;
+			}
+			return Gdk.EVENT_PROPAGATE;
+		});
+		this.add_controller(controller);
+	}
+
+	#openSelected(): void {
+		const row = this.#list.get_selected_row();
+		if (row !== null) {
+			this.#open(row.get_index());
+		}
+	}
+
+	#open(index: number): void {
+		const target = this.#targets[index];
+		const url = this.#entry.text.trim();
+		if (target === undefined) {
+			return;
+		}
+		if (url !== '' && !isWebLink(url)) {
+			this.#entry.add_css_class('error');
+			this.#entry.grab_focus();
+			return;
+		}
+		try {
+			launch(target, url === '' ? null : url, this.get_display().get_app_launch_context());
+			this.close();
+		} catch (error) {
+			this.#showToast(getErrorMessage(error));
+		}
+	}
+	// #endregion
+
+	static {
+		GObject.registerClass({ GTypeName: 'FoyerPickerWindow' }, this);
+	}
+}

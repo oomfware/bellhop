@@ -17,7 +17,7 @@ jobs:
       - name: install what tests use
         run: |
           pacman -Syu --noconfirm --needed \
-            gjs libatomic sqlite
+            gjs libatomic libsoup3 sqlite
 
       - uses: actions/checkout@v7
 

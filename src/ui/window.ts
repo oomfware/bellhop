@@ -10,9 +10,9 @@ import { APP_NAME } from '../app-info.ts';
 import type { Browser } from '../browsers/browser.ts';
 import { launch, type LaunchTarget } from '../browsers/launch.ts';
 import { getErrorMessage } from '../lib/errors.ts';
-import { isWebLink } from '../lib/link.ts';
 import { becomeDefaultBrowser, canBecomeDefaultBrowser } from '../system/default-browser.ts';
 
+import { ADDRESS_BAR_RULES, AddressBar } from './address-bar.ts';
 import { createAvatarRules, createProfileAvatar } from './avatar.ts';
 
 const ICON_SIZE = 24;
@@ -84,7 +84,7 @@ export interface PickerOptions {
 /** Window for choosing where to open a link. */
 export class PickerWindow extends Adw.ApplicationWindow {
 	readonly #targets: LaunchTarget[];
-	readonly #entry: Gtk.Entry;
+	readonly #addressBar: AddressBar;
 	readonly #list = new Gtk.ListBox({
 		cssClasses: ['navigation-sidebar'],
 		selectionMode: Gtk.SelectionMode.BROWSE,
@@ -99,34 +99,26 @@ export class PickerWindow extends Adw.ApplicationWindow {
 				? [{ browser, profile: null }]
 				: browser.profiles.map((profile) => ({ browser, profile })),
 		);
-		this.#entry = new Gtk.Entry({
+		this.#addressBar = new AddressBar({
 			text: url ?? '',
-			placeholderText: 'Link',
-			inputPurpose: Gtk.InputPurpose.URL,
-			marginStart: 12,
-			marginEnd: 12,
-			marginBottom: 6,
+			onActivate: () => this.#confirmLink(),
+			onCopy: () => this.#copyLink(),
 		});
-		this.#entry.connect('changed', () => this.#entry.remove_css_class('error'));
-		this.#entry.connect('activate', () => this.#openSelected());
 
 		this.#loadStyle();
 		this.#fillList();
 		this.#addKeyBindings();
+		this.#addClickHandler();
 		this.content = this.#createContent();
 
-		const firstRow = this.#list.get_row_at_index(0);
-		if (firstRow !== null) {
-			this.#list.select_row(firstRow);
-			firstRow.grab_focus();
-		}
+		this.#list.select_row(this.#list.get_row_at_index(0));
+		this.#focusList();
 	}
 
 	// #region layout
 	#createContent(): Gtk.Widget {
 		const toolbar = new Adw.ToolbarView({ content: this.#createListArea() });
-		toolbar.add_top_bar(new Adw.HeaderBar());
-		toolbar.add_top_bar(this.#entry);
+		toolbar.add_top_bar(new Adw.HeaderBar({ titleWidget: this.#addressBar }));
 		if (canBecomeDefaultBrowser()) {
 			toolbar.add_top_bar(this.#createDefaultBanner());
 		}
@@ -188,7 +180,7 @@ export class PickerWindow extends Adw.ApplicationWindow {
 	#loadStyle(): void {
 		const provider = new Gtk.CssProvider();
 		const profiles = mapDefined(this.#targets, ({ profile }) => profile ?? undefined);
-		provider.load_from_string(createAvatarRules(profiles));
+		provider.load_from_string(ADDRESS_BAR_RULES + createAvatarRules(profiles));
 		const display = this.get_display();
 		Gtk.StyleContext.add_provider_for_display(display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
 		// `destroy` is too late, handlers no longer run by then
@@ -208,18 +200,26 @@ export class PickerWindow extends Adw.ApplicationWindow {
 		const controller = new Gtk.EventControllerKey({ propagationPhase: Gtk.PropagationPhase.CAPTURE });
 		controller.connect('key-pressed', (_controller, key, _code, state) => {
 			const isControlHeld = (state & Gdk.ModifierType.CONTROL_MASK) !== 0;
-			const isTyping = this.#entry.has_focus || this.#entry.get_delegate()?.has_focus === true;
+			const { isEditing } = this.#addressBar;
 			if (key === Gdk.KEY_Escape) {
-				this.close();
+				if (isEditing) {
+					this.#addressBar.revertText();
+					this.#focusList();
+				} else {
+					this.close();
+				}
 				return Gdk.EVENT_STOP;
 			}
-			if (isControlHeld && key === Gdk.KEY_c && !isTyping && this.#entry.text !== '') {
-				this.get_clipboard().set(this.#entry.text);
-				this.#showToast('Link copied');
+			if (isControlHeld && key === Gdk.KEY_l) {
+				this.#addressBar.edit();
+				return Gdk.EVENT_STOP;
+			}
+			if (isControlHeld && key === Gdk.KEY_c && !isEditing && this.#addressBar.text !== '') {
+				this.#copyLink();
 				return Gdk.EVENT_STOP;
 			}
 			const digit = Number(String.fromCodePoint(Gdk.keyval_to_unicode(key)));
-			if (digit >= 1 && digit <= this.#targets.length && (isControlHeld || !isTyping)) {
+			if (digit >= 1 && digit <= this.#targets.length && (isControlHeld || !isEditing)) {
 				this.#open(digit - 1);
 				return Gdk.EVENT_STOP;
 			}
@@ -228,22 +228,47 @@ export class PickerWindow extends Adw.ApplicationWindow {
 		this.add_controller(controller);
 	}
 
-	#openSelected(): void {
+	// most of the window can't take the focus, so clicking there would not end editing by itself
+	#addClickHandler(): void {
+		const gesture = new Gtk.GestureClick({ propagationPhase: Gtk.PropagationPhase.CAPTURE });
+		gesture.connect('pressed', (_gesture, _count, x, y) => {
+			// the text field's context menu has a surface of its own
+			const isInWindow = gesture.get_current_event()?.get_surface() === this.get_surface();
+			if (!this.#addressBar.isEditing || !isInWindow) {
+				return;
+			}
+			const clicked = this.pick(x, y, Gtk.PickFlags.DEFAULT);
+			if (clicked?.is_ancestor(this.#addressBar) !== true) {
+				this.#focusList();
+			}
+		});
+		this.add_controller(gesture);
+	}
+
+	#focusList(): void {
 		const row = this.#list.get_selected_row();
-		if (row !== null) {
-			this.#open(row.get_index());
+		if (row === null) {
+			this.set_focus(null);
+		} else {
+			row.grab_focus();
+		}
+	}
+
+	#copyLink(): void {
+		this.get_clipboard().set(this.#addressBar.text);
+		this.#showToast('Link copied');
+	}
+
+	#confirmLink(): void {
+		if (this.#addressBar.validate()) {
+			this.#focusList();
 		}
 	}
 
 	#open(index: number): void {
 		const target = this.#targets[index];
-		const url = this.#entry.text.trim();
-		if (target === undefined) {
-			return;
-		}
-		if (url !== '' && !isWebLink(url)) {
-			this.#entry.add_css_class('error');
-			this.#entry.grab_focus();
+		const url = this.#addressBar.text;
+		if (target === undefined || !this.#addressBar.validate()) {
 			return;
 		}
 		try {

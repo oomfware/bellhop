@@ -8,4 +8,4 @@
 
 ---
 
-Foyer needs GJS, GTK 4, libadwaita, and the `sqlite3` program
+Foyer needs GJS, GTK 4, libadwaita, libsoup 3, and the `sqlite3` program

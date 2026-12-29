@@ -13,6 +13,7 @@
 			"@girs/graphene-1.0",
 			"@girs/gtk-4.0",
 			"@girs/pango-1.0",
+			"@girs/soup-3.0",
 			"@girs/adw-1"
 		],
 		"rootDir": "./src",

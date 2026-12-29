@@ -36,7 +36,13 @@ const createBrowserIcon = (browser: Browser): Gtk.Image => {
 const hasHeading = (browser: Browser): boolean => browser.profiles.length > 1;
 
 const createHeading = (browser: Browser): Gtk.Widget => {
-	const box = new Gtk.Box({ spacing: 12, marginTop: 9, marginBottom: 3, marginStart: 14, marginEnd: 14 });
+	const box = new Gtk.Box({
+		spacing: 12,
+		heightRequest: 36,
+		marginBottom: 2,
+		marginStart: 14,
+		marginEnd: 14,
+	});
 	box.append(createBrowserIcon(browser));
 	const label = createLabel(browser.name);
 	label.add_css_class('heading');

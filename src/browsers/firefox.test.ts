@@ -38,11 +38,13 @@ it('lists profiles in groups instead of the entry representing the group', () =>
 	const data = { root, browserRoot: '/sandbox' };
 	expect(listFirefoxProfiles({ data, otherInstallDirs: [] })).toEqual([
 		{
+			id: 'b.Profile 1',
 			name: 'Personal',
 			avatar: { type: 'picture', path: `${root}/Profile Groups/avatars/custom-id` },
 			args: ['--profile', '/sandbox/b.Profile 1'],
 		},
 		{
+			id: 'a.default',
 			name: "Work (It's)",
 			avatar: { type: 'color', background: 'rgb(1,2,3)', foreground: 'rgb(4,5,6)' },
 			args: ['--profile', '/sandbox/a.default'],

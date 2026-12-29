@@ -45,6 +45,7 @@ it('passes arguments and links to the program unchanged', async () => {
 	const url = `https://example.com/a'b?c=%20%u&d=$(id)#"e"`;
 	const browser = { id: 'browser.desktop', name: 'Browser', icon: null, appInfo, profiles: [] };
 	const profile: BrowserProfile = {
+		id: 'odd',
 		name: 'Odd',
 		avatar: { type: 'plain' },
 		args: ['--profile', argument],

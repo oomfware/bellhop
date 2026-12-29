@@ -3,6 +3,8 @@ import type GioUnix from 'gi://GioUnix';
 
 /** A profile that links can be opened in. */
 export interface BrowserProfile {
+	/** what the browser knows the profile by; stays the same if it is renamed */
+	id: string;
 	/** name given by the user */
 	name: string;
 	/** how the browser itself depicts the profile */

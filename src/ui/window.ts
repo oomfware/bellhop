@@ -5,33 +5,33 @@ import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 import Pango from 'gi://Pango';
 
-import { mapDefined } from '@mary-ext/array-fns';
-
 import { APP_NAME } from '../app-info.ts';
+import { arrangeBrowsers } from '../browsers/arrange.ts';
 import type { Browser } from '../browsers/browser.ts';
 import { launch, type LaunchTarget } from '../browsers/launch.ts';
+import type { ConfigStore } from '../config.ts';
 import { getErrorMessage } from '../lib/errors.ts';
 import { becomeDefaultBrowser, canBecomeDefaultBrowser } from '../system/default-browser.ts';
 
 import { ADDRESS_BAR_RULES, AddressBar } from './address-bar.ts';
 import { createAvatarRules, createProfileAvatar } from './avatar.ts';
+import { createBrowserIcon } from './browser-icon.ts';
+import { createPreferencesDialog, PREFERENCES_RULES } from './preferences.ts';
 import { createShortcutsDialog } from './shortcuts.ts';
 
 const ICON_SIZE = 24;
-const MAX_LIST_HEIGHT = 640;
+const MAX_CONTENT_HEIGHT = 640;
 const SHORTCUT_COUNT = 9;
 
 const createLabel = (label: string): Gtk.Label =>
 	new Gtk.Label({ label, xalign: 0, hexpand: true, ellipsize: Pango.EllipsizeMode.END });
 
-const createBrowserIcon = (browser: Browser): Gtk.Image => {
-	const image = new Gtk.Image({ pixelSize: ICON_SIZE, accessibleRole: Gtk.AccessibleRole.PRESENTATION });
-	if (browser.icon === null) {
-		image.iconName = 'web-browser-symbolic';
-	} else {
-		image.gicon = browser.icon;
-	}
-	return image;
+const createTargets = (browsers: readonly Browser[]): LaunchTarget[] => {
+	return browsers.flatMap((browser): LaunchTarget[] =>
+		browser.profiles.length === 0
+			? [{ browser, profile: null }]
+			: browser.profiles.map((profile) => ({ browser, profile })),
+	);
 };
 
 // a lone profile is not worth telling apart
@@ -45,7 +45,7 @@ const createHeading = (browser: Browser): Gtk.Widget => {
 		marginStart: 14,
 		marginEnd: 14,
 	});
-	box.append(createBrowserIcon(browser));
+	box.append(createBrowserIcon(browser, ICON_SIZE));
 	const label = createLabel(browser.name);
 	label.add_css_class('heading');
 	box.append(label);
@@ -56,7 +56,7 @@ const createRow = ({ browser, profile }: LaunchTarget, index: number): Gtk.ListB
 	const box = new Gtk.Box({ spacing: 12 });
 	const shownProfile = hasHeading(browser) ? profile : null;
 	if (shownProfile === null) {
-		box.append(createBrowserIcon(browser));
+		box.append(createBrowserIcon(browser, ICON_SIZE));
 	} else {
 		box.append(createProfileAvatar(shownProfile, ICON_SIZE));
 		box.marginStart = ICON_SIZE + box.spacing;
@@ -75,6 +75,7 @@ const createRow = ({ browser, profile }: LaunchTarget, index: number): Gtk.ListB
 
 const createMenu = (): Gio.Menu => {
 	const menu = new Gio.Menu();
+	menu.append('Preferences', 'win.preferences');
 	menu.append('Keyboard Shortcuts', 'win.shortcuts');
 	return menu;
 };
@@ -83,15 +84,18 @@ const createMenu = (): Gio.Menu => {
 export interface PickerOptions {
 	/** application that owns the window */
 	application: Adw.Application;
-	/** browsers to choose from */
+	/** detected browsers, including those hidden by the user */
 	browsers: readonly Browser[];
+	/** decides which browsers to offer, and in which order */
+	config: ConfigStore;
 	/** link to open, or null to only open a browser */
 	url: string | null;
 }
 
 /** Window for choosing where to open a link. */
 export class PickerWindow extends Adw.ApplicationWindow {
-	readonly #targets: LaunchTarget[];
+	readonly #browsers: readonly Browser[];
+	readonly #config: ConfigStore;
 	readonly #addressBar: AddressBar;
 	readonly #list = new Gtk.ListBox({
 		cssClasses: ['navigation-sidebar'],
@@ -103,16 +107,20 @@ export class PickerWindow extends Adw.ApplicationWindow {
 		menuModel: createMenu(),
 		primary: true,
 	});
-	readonly #toastOverlay = new Adw.ToastOverlay();
+	readonly #content = new Gtk.ScrolledWindow({
+		hscrollbarPolicy: Gtk.PolicyType.NEVER,
+		propagateNaturalHeight: true,
+		maxContentHeight: MAX_CONTENT_HEIGHT,
+	});
+	readonly #toolbar = new Adw.ToolbarView({ content: this.#content });
+	readonly #toastOverlay = new Adw.ToastOverlay({ child: this.#toolbar });
+	#targets: LaunchTarget[] = [];
 
-	constructor({ application, browsers, url }: PickerOptions) {
+	constructor({ application, browsers, config, url }: PickerOptions) {
 		super({ application, title: APP_NAME, defaultWidth: 420, widthRequest: 300, resizable: false });
 
-		this.#targets = browsers.flatMap((browser): LaunchTarget[] =>
-			browser.profiles.length === 0
-				? [{ browser, profile: null }]
-				: browser.profiles.map((profile) => ({ browser, profile })),
-		);
+		this.#browsers = browsers;
+		this.#config = config;
 		this.#addressBar = new AddressBar({
 			text: url ?? '',
 			onActivate: () => this.#confirmLink(),
@@ -120,19 +128,19 @@ export class PickerWindow extends Adw.ApplicationWindow {
 		});
 
 		this.#loadStyle();
-		this.#fillList();
+		this.#setUpList();
 		this.#addActions();
 		this.#addKeyBindings();
 		this.#addClickHandler();
-		this.content = this.#createContent();
+		this.#addTopBars();
+		this.content = this.#toastOverlay;
 
-		this.#list.select_row(this.#list.get_row_at_index(0));
-		this.#focusList();
+		this.#showTargets();
+		this.#observeConfig();
 	}
 
 	// #region layout
-	#createContent(): Gtk.Widget {
-		const toolbar = new Adw.ToolbarView({ content: this.#createListArea() });
+	#addTopBars(): void {
 		const headerBar = new Adw.HeaderBar({ titleWidget: this.#addressBar });
 		headerBar.pack_end(this.#menuButton);
 		// the button would keep the focus, making Enter reopen the menu instead of the selected browser.
@@ -142,27 +150,30 @@ export class PickerWindow extends Adw.ApplicationWindow {
 				setTimeout(() => this.#focusList(), 0);
 			}
 		});
-		toolbar.add_top_bar(headerBar);
+		this.#toolbar.add_top_bar(headerBar);
 		if (canBecomeDefaultBrowser()) {
-			toolbar.add_top_bar(this.#createDefaultBanner());
+			this.#toolbar.add_top_bar(this.#createDefaultBanner());
 		}
-		this.#toastOverlay.child = toolbar;
-		return this.#toastOverlay;
 	}
 
-	#createListArea(): Gtk.Widget {
-		if (this.#targets.length === 0) {
+	#createEmptyPage(): Adw.StatusPage {
+		if (this.#browsers.length === 0) {
 			return new Adw.StatusPage({
 				iconName: 'web-browser-symbolic',
 				title: 'No Browsers Found',
 				description: 'Install a web browser to open links with it',
 			});
 		}
-		return new Gtk.ScrolledWindow({
-			child: this.#list,
-			hscrollbarPolicy: Gtk.PolicyType.NEVER,
-			propagateNaturalHeight: true,
-			maxContentHeight: MAX_LIST_HEIGHT,
+		return new Adw.StatusPage({
+			iconName: 'web-browser-symbolic',
+			title: 'No Browsers Shown',
+			description: 'All of them are hidden in the preferences',
+			child: new Gtk.Button({
+				label: 'Open Preferences',
+				actionName: 'win.preferences',
+				halign: Gtk.Align.CENTER,
+				cssClasses: ['pill'],
+			}),
 		});
 	}
 
@@ -183,10 +194,7 @@ export class PickerWindow extends Adw.ApplicationWindow {
 		return banner;
 	}
 
-	#fillList(): void {
-		for (const [index, target] of this.#targets.entries()) {
-			this.#list.append(createRow(target, index));
-		}
+	#setUpList(): void {
 		this.#list.set_header_func((row, before) => {
 			const target = this.#targets[row.get_index()];
 			const previous = before === null ? undefined : this.#targets[before.get_index()];
@@ -198,10 +206,29 @@ export class PickerWindow extends Adw.ApplicationWindow {
 		this.#list.connect('row-activated', (_list, row) => this.#open(row.get_index()));
 	}
 
+	#showTargets(): void {
+		this.#targets = createTargets(arrangeBrowsers(this.#browsers, this.#config.current));
+
+		this.#list.remove_all();
+		for (const [index, target] of this.#targets.entries()) {
+			this.#list.append(createRow(target, index));
+		}
+		this.#content.child = this.#targets.length === 0 ? this.#createEmptyPage() : this.#list;
+
+		this.#list.select_row(this.#list.get_row_at_index(0));
+		if (!this.#addressBar.isEditing) {
+			this.#focusList();
+		}
+	}
+
+	#observeConfig(): void {
+		this.#onClose(this.#config.subscribe(() => this.#showTargets()));
+	}
+
 	#loadStyle(): void {
 		const provider = new Gtk.CssProvider();
-		const profiles = mapDefined(this.#targets, ({ profile }) => profile ?? undefined);
-		provider.load_from_string(ADDRESS_BAR_RULES + createAvatarRules(profiles));
+		const profiles = this.#browsers.flatMap((browser) => browser.profiles);
+		provider.load_from_string(ADDRESS_BAR_RULES + PREFERENCES_RULES + createAvatarRules(profiles));
 		const display = this.get_display();
 		Gtk.StyleContext.add_provider_for_display(display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
 		this.#onClose(() => Gtk.StyleContext.remove_provider_for_display(display, provider));
@@ -223,8 +250,23 @@ export class PickerWindow extends Adw.ApplicationWindow {
 	// #region actions
 	#addActions(): void {
 		this.add_action_entries([
+			{ name: 'preferences', activate: () => this.#showPreferences() },
 			{ name: 'shortcuts', activate: () => this.#showDialog(createShortcutsDialog()) },
 		]);
+	}
+
+	#showPreferences(): void {
+		// the dialog is centered on this window, so it would jump if the list got shorter or longer
+		const height = this.#content.get_height();
+		this.#content.minContentHeight = height;
+		this.#content.maxContentHeight = height;
+
+		const dialog = createPreferencesDialog({ browsers: this.#browsers, config: this.#config });
+		dialog.connect('closed', () => {
+			this.#content.maxContentHeight = MAX_CONTENT_HEIGHT;
+			this.#content.minContentHeight = -1;
+		});
+		this.#showDialog(dialog);
 	}
 
 	#showDialog(dialog: Adw.Dialog): void {

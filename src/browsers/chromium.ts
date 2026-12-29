@@ -80,6 +80,7 @@ export const listChromiumProfiles = (root: string): BrowserProfile[] => {
 		}
 
 		return {
+			id: directory,
 			name: getProfileName(info) ?? directory,
 			avatar: getAvatar(path, info),
 			args: [`--profile-directory=${directory}`],

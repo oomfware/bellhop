@@ -27,11 +27,13 @@ it('lists registered profiles by name', () => {
 
 	expect(listChromiumProfiles(root)).toEqual([
 		{
+			id: 'Profile 1',
 			name: 'Personal',
 			avatar: { type: 'picture', path: `${root}/Profile 1/Picture.png` },
 			args: ['--profile-directory=Profile 1'],
 		},
 		{
+			id: 'Default',
 			name: 'Work',
 			avatar: { type: 'color', background: '#00ff00', foreground: null },
 			args: ['--profile-directory=Default'],

@@ -59,7 +59,7 @@ const createProfile = (
 	}
 
 	// `-P` only accepts names from `profiles.ini`, which does not list the profiles within a group
-	return { ...details, args: ['--profile', GLib.canonicalize_filename(path, browserRoot)] };
+	return { id: path, ...details, args: ['--profile', GLib.canonicalize_filename(path, browserRoot)] };
 };
 
 const findPicture = (root: string, avatar: string | null): string | null => {

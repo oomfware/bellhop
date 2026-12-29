@@ -28,8 +28,15 @@ export const createShortcutsDialog = (): Adw.ShortcutsDialog => {
 		]),
 	);
 	dialog.add(
+		createSection('Preferences', [
+			Adw.ShortcutsItem.new('Move Browser or Profile Up', '<Alt>Up'),
+			Adw.ShortcutsItem.new('Move Browser or Profile Down', '<Alt>Down'),
+		]),
+	);
+	dialog.add(
 		createSection('General', [
 			Adw.ShortcutsItem.new('Main Menu', 'F10'),
+			Adw.ShortcutsItem.new_from_action('Preferences', 'win.preferences'),
 			Adw.ShortcutsItem.new_from_action('Keyboard Shortcuts', 'win.shortcuts'),
 			Adw.ShortcutsItem.new('Cancel Editing or Close', 'Escape'),
 		]),

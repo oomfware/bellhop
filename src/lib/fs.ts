@@ -58,18 +58,44 @@ export const readTextFileIfExists = (path: string): string | null => {
 };
 
 /**
+ * Replace the contents of a text file, creating it and its parent directories if needed.
+ *
+ * @param path absolute path to write; symbolic links are followed
+ * @param contents text to write
+ * @throws {GLib.Error} if the file cannot be written
+ */
+export const writeTextFile = (path: string, contents: string): void => {
+	// this puts a new file in place of the old one, which would replace a link instead of following it
+	const target = followSymlinks(path) ?? path;
+	GLib.mkdir_with_parents(GLib.path_get_dirname(target), 0o700);
+	GLib.file_set_contents(target, contents);
+};
+
+/**
  * Resolve every symbolic link in a path.
  *
  * @param path absolute path to resolve
  * @returns canonical path, or null if it does not exist
  */
 export const resolvePath = (path: string): string | null => {
+	const target = followSymlinks(path);
+
+	return target !== null && pathExists(target) ? target : null;
+};
+
+/**
+ * Replace every symbolic link in a path with its target.
+ *
+ * @param path absolute path to follow
+ * @returns path without links, which may not exist, or null if the links lead nowhere
+ */
+const followSymlinks = (path: string): string | null => {
 	let current = path;
 	// matches the limit of the kernel
 	for (let depth = 0; depth < 40; depth++) {
 		const link = findSymlink(current);
 		if (link === null) {
-			return pathExists(current) ? current : null;
+			return current;
 		}
 		current = link;
 	}

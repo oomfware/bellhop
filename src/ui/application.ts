@@ -5,15 +5,19 @@ import GObject from 'gi://GObject';
 import { partition } from '@mary-ext/array-fns';
 
 import { listBrowsers } from '../browsers/detect.ts';
+import { ConfigStore, getConfigPath } from '../config.ts';
 import { isWebLink } from '../lib/link.ts';
 
 import { PickerWindow } from './window.ts';
 
 /** The GtkApplication, showing a picker for every link it is given. */
 export class Application extends Adw.Application {
+	#config: ConfigStore | null = null;
+
 	/** Sets the keyboard shortcuts for the actions of the picker. */
 	vfunc_startup(): void {
 		super.vfunc_startup();
+		this.set_accels_for_action('win.preferences', ['<Control>comma']);
 		this.set_accels_for_action('win.shortcuts', ['<Control>question']);
 	}
 
@@ -48,9 +52,12 @@ export class Application extends Adw.Application {
 			return;
 		}
 
+		// shared by all pickers, or they would undo each other's changes
+		this.#config ??= new ConfigStore(getConfigPath());
+		const config = this.#config;
 		const browsers = listBrowsers();
 		for (const url of urls) {
-			new PickerWindow({ application: this, browsers, url }).present();
+			new PickerWindow({ application: this, browsers, config, url }).present();
 		}
 	}
 

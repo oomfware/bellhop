@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Foyer
+Name=Bellhop
 Comment=Choose a browser and profile for links
-Exec=foyer %U
-Icon=dev.oomfware.Foyer
+Exec=bellhop %U
+Icon=dev.oomfware.Bellhop
 Terminal=false
 StartupNotify=true
 Categories=GNOME;GTK;Network;WebBrowser;

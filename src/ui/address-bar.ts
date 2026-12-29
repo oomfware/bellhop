@@ -156,6 +156,6 @@ export class AddressBar extends Adw.Bin {
 	}
 
 	static {
-		GObject.registerClass({ GTypeName: 'FoyerAddressBar' }, this);
+		GObject.registerClass({ GTypeName: 'BellhopAddressBar' }, this);
 	}
 }

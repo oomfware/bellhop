@@ -116,5 +116,5 @@ export class ConfigStore {
  * @returns absolute path of the file, which may not exist
  */
 export const getConfigPath = (): string => {
-	return GLib.build_filenamev([GLib.get_user_config_dir(), 'foyer', 'config.json']);
+	return GLib.build_filenamev([GLib.get_user_config_dir(), 'bellhop', 'config.json']);
 };

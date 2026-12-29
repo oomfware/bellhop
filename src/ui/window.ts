@@ -365,6 +365,6 @@ export class PickerWindow extends Adw.ApplicationWindow {
 	// #endregion
 
 	static {
-		GObject.registerClass({ GTypeName: 'FoyerPickerWindow' }, this);
+		GObject.registerClass({ GTypeName: 'BellhopPickerWindow' }, this);
 	}
 }

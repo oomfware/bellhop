@@ -1,5 +1,5 @@
 #!/bin/sh
-# install or remove Foyer
+# install or remove Bellhop
 #
 # usage: install.sh [--uninstall]
 #
@@ -12,9 +12,9 @@ prefix=${PREFIX:-/usr/local}
 destdir=${DESTDIR:-}
 source=$(dirname "$(dirname "$(readlink -f "$0")")")
 
-id=dev.oomfware.Foyer
-bin="$destdir$prefix/bin/foyer"
-lib="$destdir$prefix/lib/foyer"
+id=dev.oomfware.Bellhop
+bin="$destdir$prefix/bin/bellhop"
+lib="$destdir$prefix/lib/bellhop"
 desktop="$destdir$prefix/share/applications/$id.desktop"
 icon="$destdir$prefix/share/icons/hicolor/scalable/apps/$id.svg"
 
@@ -47,7 +47,7 @@ umask 022
 rm -rf "$lib"
 install -d "$lib" "$(dirname "$bin")"
 install -m644 "$source"/dist/*.js "$lib"
-printf '#!/bin/sh\nexec gjs -m "%s/lib/foyer/main.js" "$@"\n' "$prefix" > "$bin"
+printf '#!/bin/sh\nexec gjs -m "%s/lib/bellhop/main.js" "$@"\n' "$prefix" > "$bin"
 chmod 755 "$bin"
 install -Dm644 "$source/data/$id.desktop" "$desktop"
 install -Dm644 "$source/data/$id.svg" "$icon"

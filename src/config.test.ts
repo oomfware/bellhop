@@ -30,7 +30,7 @@ describe('parseConfig', () => {
 
 describe('ConfigStore', () => {
 	it('saves changes and reports them', () => {
-		const path = `${useTempDir()}/foyer/config.json`;
+		const path = `${useTempDir()}/bellhop/config.json`;
 		const store = new ConfigStore(path);
 		expect(store.current).toEqual(DEFAULT_CONFIG);
 
@@ -56,13 +56,13 @@ describe('ConfigStore', () => {
 	it('writes through symbolic links', () => {
 		const directory = useTempDir();
 		const path = `${directory}/config.json`;
-		Gio.File.new_for_path(path).make_symbolic_link('dotfiles/foyer.json', null);
+		Gio.File.new_for_path(path).make_symbolic_link('dotfiles/bellhop.json', null);
 
 		// the target does not exist the first time
 		for (const config of [CONFIG, DEFAULT_CONFIG]) {
 			new ConfigStore(path).update(config);
 			expect(GLib.file_test(path, GLib.FileTest.IS_SYMLINK)).toBe(true);
-			expect(readTextFileIfExists(`${directory}/dotfiles/foyer.json`)).toBe(serializeConfig(config));
+			expect(readTextFileIfExists(`${directory}/dotfiles/bellhop.json`)).toBe(serializeConfig(config));
 		}
 	});
 });

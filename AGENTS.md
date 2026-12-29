@@ -1,5 +1,5 @@
-Foyer is a browser and profile picker for links, an alternative to Junction and Switchyard, written
-in TypeScript for GJS (GTK 4 + libadwaita).
+Bellhop is a browser and profile picker for links, written in TypeScript for GJS (GTK 4 +
+libadwaita).
 
 ## tooling
 

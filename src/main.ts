@@ -15,5 +15,5 @@ if (ARGV.includes('--list')) {
 	});
 
 	// a plain `run` would block the promise queue, since this module is already waiting on an import
-	await application.runAsync(['foyer', ...ARGV]);
+	await application.runAsync(['bellhop', ...ARGV]);
 }

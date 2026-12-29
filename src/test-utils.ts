@@ -29,7 +29,7 @@ afterEach(() => {
  * @returns absolute path of the temporary directory
  */
 export const useTempDir = (): string => {
-	const path = GLib.dir_make_tmp('foyer-XXXXXX');
+	const path = GLib.dir_make_tmp('bellhop-XXXXXX');
 	if (path === null) {
 		throw new Error('failed to create a temporary directory');
 	}

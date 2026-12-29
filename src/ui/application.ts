@@ -62,6 +62,6 @@ export class Application extends Adw.Application {
 	}
 
 	static {
-		GObject.registerClass({ GTypeName: 'FoyerApplication' }, this);
+		GObject.registerClass({ GTypeName: 'BellhopApplication' }, this);
 	}
 }

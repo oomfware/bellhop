@@ -139,7 +139,7 @@ class InitialsAvatar extends Gtk.Widget {
 	}
 
 	static {
-		GObject.registerClass({ GTypeName: 'FoyerInitialsAvatar', CssName: 'avatar' }, this);
+		GObject.registerClass({ GTypeName: 'BellhopInitialsAvatar', CssName: 'avatar' }, this);
 	}
 }
 // #endregion

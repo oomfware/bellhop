@@ -16,7 +16,6 @@
 			"@girs/soup-3.0",
 			"@girs/adw-1"
 		],
-		"rootDir": "./src",
 		"moduleDetection": "force",
 		"module": "preserve",
 		"moduleResolution": "bundler",

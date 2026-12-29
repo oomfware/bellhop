@@ -11,6 +11,12 @@ import { PickerWindow } from './window.ts';
 
 /** The GtkApplication, showing a picker for every link it is given. */
 export class Application extends Adw.Application {
+	/** Sets the keyboard shortcuts for the actions of the picker. */
+	vfunc_startup(): void {
+		super.vfunc_startup();
+		this.set_accels_for_action('win.shortcuts', ['<Control>question']);
+	}
+
 	/** Shows a picker for opening a browser without a link. */
 	vfunc_activate(): void {
 		this.#pick([null]);

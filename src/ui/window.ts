@@ -1,5 +1,6 @@
 import Adw from 'gi://Adw';
 import Gdk from 'gi://Gdk';
+import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 import Pango from 'gi://Pango';
@@ -14,6 +15,7 @@ import { becomeDefaultBrowser, canBecomeDefaultBrowser } from '../system/default
 
 import { ADDRESS_BAR_RULES, AddressBar } from './address-bar.ts';
 import { createAvatarRules, createProfileAvatar } from './avatar.ts';
+import { createShortcutsDialog } from './shortcuts.ts';
 
 const ICON_SIZE = 24;
 const MAX_LIST_HEIGHT = 640;
@@ -71,6 +73,12 @@ const createRow = ({ browser, profile }: LaunchTarget, index: number): Gtk.ListB
 	return row;
 };
 
+const createMenu = (): Gio.Menu => {
+	const menu = new Gio.Menu();
+	menu.append('Keyboard Shortcuts', 'win.shortcuts');
+	return menu;
+};
+
 /** What the picker offers. */
 export interface PickerOptions {
 	/** application that owns the window */
@@ -88,6 +96,12 @@ export class PickerWindow extends Adw.ApplicationWindow {
 	readonly #list = new Gtk.ListBox({
 		cssClasses: ['navigation-sidebar'],
 		selectionMode: Gtk.SelectionMode.BROWSE,
+	});
+	readonly #menuButton = new Gtk.MenuButton({
+		iconName: 'open-menu-symbolic',
+		tooltipText: 'Main Menu',
+		menuModel: createMenu(),
+		primary: true,
 	});
 	readonly #toastOverlay = new Adw.ToastOverlay();
 
@@ -107,6 +121,7 @@ export class PickerWindow extends Adw.ApplicationWindow {
 
 		this.#loadStyle();
 		this.#fillList();
+		this.#addActions();
 		this.#addKeyBindings();
 		this.#addClickHandler();
 		this.content = this.#createContent();
@@ -118,7 +133,16 @@ export class PickerWindow extends Adw.ApplicationWindow {
 	// #region layout
 	#createContent(): Gtk.Widget {
 		const toolbar = new Adw.ToolbarView({ content: this.#createListArea() });
-		toolbar.add_top_bar(new Adw.HeaderBar({ titleWidget: this.#addressBar }));
+		const headerBar = new Adw.HeaderBar({ titleWidget: this.#addressBar });
+		headerBar.pack_end(this.#menuButton);
+		// the button would keep the focus, making Enter reopen the menu instead of the selected browser.
+		// GTK only moves it there after this signal
+		this.#menuButton.connect('notify::active', () => {
+			if (!this.#menuButton.active) {
+				setTimeout(() => this.#focusList(), 0);
+			}
+		});
+		toolbar.add_top_bar(headerBar);
 		if (canBecomeDefaultBrowser()) {
 			toolbar.add_top_bar(this.#createDefaultBanner());
 		}
@@ -170,10 +194,7 @@ export class PickerWindow extends Adw.ApplicationWindow {
 			row.set_header(isFirst && hasHeading(target.browser) ? createHeading(target.browser) : null);
 		});
 		// the list would call this again while it is being destroyed, when it can no longer run
-		this.connect('close-request', () => {
-			this.#list.set_header_func(null);
-			return Gdk.EVENT_PROPAGATE;
-		});
+		this.#onClose(() => this.#list.set_header_func(null));
 		this.#list.connect('row-activated', (_list, row) => this.#open(row.get_index()));
 	}
 
@@ -183,9 +204,13 @@ export class PickerWindow extends Adw.ApplicationWindow {
 		provider.load_from_string(ADDRESS_BAR_RULES + createAvatarRules(profiles));
 		const display = this.get_display();
 		Gtk.StyleContext.add_provider_for_display(display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+		this.#onClose(() => Gtk.StyleContext.remove_provider_for_display(display, provider));
+	}
+
+	#onClose(cleanUp: () => void): number {
 		// `destroy` is too late, handlers no longer run by then
-		this.connect('close-request', () => {
-			Gtk.StyleContext.remove_provider_for_display(display, provider);
+		return this.connect('close-request', () => {
+			cleanUp();
 			return Gdk.EVENT_PROPAGATE;
 		});
 	}
@@ -196,9 +221,26 @@ export class PickerWindow extends Adw.ApplicationWindow {
 	// #endregion
 
 	// #region actions
+	#addActions(): void {
+		this.add_action_entries([
+			{ name: 'shortcuts', activate: () => this.#showDialog(createShortcutsDialog()) },
+		]);
+	}
+
+	#showDialog(dialog: Adw.Dialog): void {
+		// it has a window of its own, which would stay open without this one
+		const handler = this.#onClose(() => dialog.force_close());
+		dialog.connect('closed', () => this.disconnect(handler));
+		dialog.present(this);
+	}
+
 	#addKeyBindings(): void {
 		const controller = new Gtk.EventControllerKey({ propagationPhase: Gtk.PropagationPhase.CAPTURE });
 		controller.connect('key-pressed', (_controller, key, _code, state) => {
+			// keys pressed in the menu come through here as well
+			if (this.#menuButton.active) {
+				return Gdk.EVENT_PROPAGATE;
+			}
 			const isControlHeld = (state & Gdk.ModifierType.CONTROL_MASK) !== 0;
 			const { isEditing } = this.#addressBar;
 			if (key === Gdk.KEY_Escape) {

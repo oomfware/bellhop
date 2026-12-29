@@ -1,5 +1,5 @@
 pkgname=bellhop-bin
-pkgver=0.0.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc='Browser and profile picker for links (prebuilt)'
 arch=('any')
@@ -17,7 +17,7 @@ depends=(
 provides=('bellhop')
 conflicts=('bellhop')
 source=("$url/releases/download/v$pkgver/bellhop-v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('d08dca5792cc3e982f8b705c6cd850e0e3d9b22fc624c979df77624eb80f13a2')
 
 package() {
 	cd "bellhop-v$pkgver"
